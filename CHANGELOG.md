@@ -2,6 +2,10 @@
 
 ## 🔥 更新日志
 
+### 【2026-11-12】
+#### 新特性 New Features
+- 【mega_reindex】接入 Native 打包：新增 `mega_reindex_native.py`，按 `prepare_front` + `prepare_tail` 的参数顺序静态构造签名（TND 39 个、PA_BBND 41 个，含两个 int64 基址标量），默认导出 `B=1`、`kv_s=8192`、`topk=512` 下 TND S6/S8 与 PA S8 各 28/32 核共 6 个变体，登记到 `operator_groups.toml` 的 `ds41` 组，支持通过 `CANNBOTDSL_DS41_PROFILES` 的 `mega_reindex` 键覆盖。导出阶段不分配 Tensor、不执行 Kernel、不查询核配额，未列出的配置仍走 JIT。同时新增 `test_mega_reindex_native.py` 用 AST 校核导出签名与运行时 ABI 一致（参数个数、NZ 存储格式位置、int64 地址位置），避免签名漂移只在设备侧暴露。
+
 ### 【2026-10-28】
 #### 特性增强 Feature Enhancement
 - 【matmul / matmul_streamk / grouped_matmul / batch_matmul】片上 staging 接口迁移：`Channel` 与 `make_copy_engine` 改为 `RingBuffer` + `copy_options`，nd2nz 与 L1→L0A/L0B 转置（`src.permute(1, 0)`）由操作数布局推导；batch_matmul 同步修复 K/M/N 尾块正确性（K 尾块 16 对齐裁剪、C 输出按 tile 网格 padding）。全量精度用例通过（20/10/20/18，Ascend950DT）。

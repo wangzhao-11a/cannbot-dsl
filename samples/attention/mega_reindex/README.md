@@ -268,3 +268,39 @@ NPU CI 通过既有 `test_mega_reindex_deployment.py` 调用 smoke、PA 和多 b
 `tail_workspace`。参考快照由原实现独立进程生成，不能用待测结果充当
 参考。若未提供文件或快照缺少 `full/tail/indices`、
 `full/tail/score`，性能脚本会在启动 NPU 工作前报错。
+
+## Native 打包
+
+`mega_reindex` 已登记到算子清单 `catalog/operators.json` 和网络清单
+`net/ds41/network.json`，由 `scripts/ci/sync_catalog.py` 生成
+`packaging/native/operator_groups.toml` 的 `ds41` 组。
+
+```bash
+python packaging/native/build.py --operator mega_reindex
+# 构建整组时使用 --group ds41
+```
+
+导出入口为 [mega_reindex_native.py](mega_reindex_native.py) 中的
+`@export("mega_reindex")`。它按运行时的 `prepare_front` + `prepare_tail`
+参数顺序静态构造签名（TND 39 个、PA_BBND 41 个，末尾两个是 query/key
+基址的 int64 标量），导出阶段不分配 NPU Tensor、不执行 Kernel，也不查询
+当前卡的核配额。
+
+缺省导出 6 个变体，覆盖仓库已验收集合 `B=1`、`kv_s=8192`、`topk=512`：
+
+| layout | S | kv_s | 核配额 | 变体数 |
+| --- | --- | --- | --- | --- |
+| TND | 6、8 | 8192 | 28、32 | 4 |
+| PA_BBND | 8 | 8192（page_size=128、max_pages=64、P=64） | 28、32 | 2 |
+
+PA 变体把页数 `P` 固定为 `B*max_pages`；物理页池更大的部署需要自定义
+profile，否则走 JIT。其他配置可将 `CANNBOTDSL_DS41_PROFILES` 指向 JSON
+文件，在 `mega_reindex` 数组中设置 `batch`、`seq_len`、`kv_len`、`topk`、
+`page_size`、`table_pages`、`pages`、`cube_cores`。`page_size=0` 表示
+TND；非 0 时必须同时给出 `table_pages` 和 `pages`，且
+`kv_len == table_pages*page_size`、`pages >= batch*table_pages`。
+未导出的配置在 Native `prefer` 模式下回退 JIT，在 `require` 模式下报错。
+
+`seq_len` 必须是正偶数（配对 token 的 score 模板），`topk` 必须 64 对齐且
+`64 <= topk <= kv_s <= 16384`。这些约束与 `prepare_tail` / `prepare_pa`
+一致，导出时在 host 侧提前拒绝，不等到设备编译。
